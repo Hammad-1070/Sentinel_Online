@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Sentinel Guard — Implementation Plan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet"/>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#09090f;--surface:#111118;--card:#16161f;--card2:#1c1c28;
+  --border:rgba(255,255,255,0.07);--border2:rgba(255,255,255,0.13);
+  --text:#e8eaf2;--muted:#6b7280;--dim:#9ca3af;
+  --blue:#60a5fa;--blue-d:#1d4ed8;--blue-bg:rgba(96,165,250,0.1);
+  --green:#4ade80;--green-d:#15803d;--green-bg:rgba(74,222,128,0.1);
+  --amber:#fbbf24;--amber-d:#b45309;--amber-bg:rgba(251,191,36,0.1);
+  --red:#f87171;--red-d:#b91c1c;--red-bg:rgba(248,113,113,0.1);
+  --purple:#a78bfa;--purple-d:#6d28d9;--purple-bg:rgba(167,139,250,0.1);
+  --cyan:#22d3ee;--cyan-bg:rgba(34,211,238,0.1);
+  --pink:#f472b6;--pink-bg:rgba(244,114,182,0.1);
+  --font:'Syne',sans-serif;--mono:'JetBrains Mono',monospace;
+}
+body{background:var(--bg);color:var(--text);font-family:var(--font);line-height:1.6;min-height:100vh}
+
+/* ── NAV ── */
+nav{position:sticky;top:0;z-index:100;background:rgba(9,9,15,0.92);backdrop-filter:blur(12px);border-bottom:1px solid var(--border);padding:0 48px;display:flex;align-items:center;gap:0;height:52px}
+.nav-logo{font-weight:800;font-size:15px;letter-spacing:-0.02em;margin-right:32px;color:var(--text)}
+.nav-logo span{color:var(--blue)}
+.nav-links{display:flex;gap:2px}
+.nav-link{padding:6px 14px;border-radius:6px;font-size:12.5px;font-weight:500;color:var(--muted);text-decoration:none;transition:color .15s,background .15s}
+.nav-link:hover{color:var(--text);background:rgba(255,255,255,0.05)}
+.nav-link.active{color:var(--blue);background:var(--blue-bg)}
+.nav-right{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--muted)}
+
+/* ── HERO ── */
+.hero{padding:72px 48px 56px;border-bottom:1px solid var(--border);position:relative;overflow:hidden}
+.hero-glow{position:absolute;top:-100px;right:-50px;width:500px;height:500px;background:radial-gradient(circle,rgba(96,165,250,0.06) 0%,transparent 70%);pointer-events:none}
+.hero-glow2{position:absolute;bottom:-60px;left:300px;width:350px;height:350px;background:radial-gradient(circle,rgba(167,139,250,0.05) 0%,transparent 70%);pointer-events:none}
+.hero-eyebrow{display:inline-flex;align-items:center;gap:8px;background:var(--blue-bg);border:1px solid rgba(96,165,250,0.25);border-radius:999px;padding:5px 14px;font-size:10.5px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:var(--blue);margin-bottom:24px}
+.hero-eyebrow .dot{width:6px;height:6px;border-radius:50%;background:var(--blue);animation:blink 2s ease-in-out infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.4}}
+h1{font-size:clamp(44px,6vw,76px);font-weight:800;letter-spacing:-0.04em;line-height:1.02;margin-bottom:14px}
+h1 em{font-style:normal;color:var(--blue)}
+.hero-sub{font-size:15px;color:var(--dim);max-width:600px;margin-bottom:40px;line-height:1.75}
+.stat-row{display:flex;flex-wrap:wrap;gap:12px}
+.stat{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 20px;min-width:120px}
+.stat .label{font-size:10px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:var(--muted);margin-bottom:5px}
+.stat .val{font-size:14px;font-weight:700;color:var(--text)}
+.stat .val.mono{font-family:var(--mono);font-size:13px;color:var(--cyan)}
+
+/* ── LAYOUT ── */
+.layout{display:grid;grid-template-columns:240px 1fr}
+.sidebar{border-right:1px solid var(--border);padding:32px 0;position:sticky;top:52px;height:calc(100vh - 52px);overflow-y:auto}
+.sb-section{padding:0 20px;margin-bottom:28px}
+.sb-label{font-size:9.5px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:var(--muted);margin-bottom:10px;padding:0 4px}
+.sb-link{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:7px;font-size:12.5px;font-weight:500;color:var(--dim);text-decoration:none;transition:all .15s;margin-bottom:1px;cursor:pointer}
+.sb-link:hover{background:rgba(255,255,255,0.04);color:var(--text)}
+.sb-link .sq{width:8px;height:8px;border-radius:2px;flex-shrink:0}
+.badge{font-size:9px;font-weight:700;padding:2px 6px;border-radius:4px;background:var(--blue-bg);color:var(--blue);margin-left:auto}
+
+/* ── CONTENT ── */
+main{padding:48px 52px 80px}
+.section{margin-bottom:64px;scroll-margin-top:70px}
+.section-eyebrow{font-size:10px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+.section-title{font-size:26px;font-weight:800;letter-spacing:-0.02em;margin-bottom:6px}
+.section-desc{font-size:13.5px;color:var(--dim);margin-bottom:28px;line-height:1.7;max-width:620px}
+
+/* ── TIMELINE ── */
+.timeline{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--border);border:1px solid var(--border);border-radius:12px;overflow:hidden;margin-bottom:60px}
+.tl{background:var(--card);padding:20px 18px}
+.tl-wk{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;margin-bottom:6px}
+.tl-title{font-size:13.5px;font-weight:700;margin-bottom:4px}
+.tl-sub{font-size:11px;color:var(--muted);line-height:1.5}
+.tl-bar{height:2px;border-radius:999px;margin-top:14px}
+
+/* ── TECH MODULES ── */
+.modules-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
+.module{border-radius:14px;overflow:hidden;border:1px solid var(--border)}
+.module-header{padding:20px 24px 16px;border-bottom:1px solid var(--border)}
+.module-icon-row{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.module-icon{width:38px;height:38px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:18px}
+.module-tag{font-size:9.5px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;padding:4px 10px;border-radius:999px;border:1px solid}
+.module-title{font-size:18px;font-weight:800;letter-spacing:-0.02em;margin-bottom:4px}
+.module-desc{font-size:12px;color:var(--muted);line-height:1.6}
+.module-body{padding:20px 24px}
+
+/* lang badges */
+.lang-list{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
+.lang{display:flex;align-items:center;gap:7px;padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--card2);font-size:12px;font-weight:600}
+.lang .dot{width:8px;height:8px;border-radius:50%}
+
+/* folder tree */
+.ftree{font-family:var(--mono);font-size:11.5px;line-height:1.9;color:var(--dim)}
+.ftree .folder{color:var(--amber);font-weight:500}
+.ftree .java{color:var(--cyan)}
+.ftree .fxml{color:var(--green)}
+.ftree .css{color:var(--pink)}
+.ftree .sql{color:var(--purple)}
+.ftree .xml{color:var(--blue)}
+.ftree .cmt{color:var(--muted);font-size:10.5px}
+.i1{padding-left:18px}.i2{padding-left:36px}.i3{padding-left:54px}.i4{padding-left:72px}
+.tree-line{display:block}
+
+/* ── MVC DIAGRAM AREA ── */
+.mvc-diagram-wrap{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:32px;margin-bottom:16px;overflow-x:auto}
+.mvc-diagram-wrap svg{display:block;margin:0 auto}
+
+/* ── WEEK SECTIONS ── */
+.week-header{display:flex;align-items:center;gap:14px;margin-bottom:24px;padding-bottom:18px;border-bottom:1px solid var(--border)}
+.week-pill{font-size:10px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;padding:5px 14px;border-radius:999px;border:1px solid}
+.week-info-title{font-size:22px;font-weight:800;letter-spacing:-0.02em}
+.week-info-sub{font-size:12.5px;color:var(--muted);margin-top:3px}
+.tasks{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
+.task{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:18px 20px;transition:border-color .2s}
+.task:hover{border-color:var(--border2)}
+.task-title{font-size:13.5px;font-weight:700;margin-bottom:12px;display:flex;align-items:center;gap:8px}
+.task-title span{font-size:16px}
+.task-items{list-style:none}
+.task-items li{font-size:12px;color:var(--dim);padding:3px 0;display:flex;align-items:flex-start;gap:7px;line-height:1.5}
+.task-items li::before{content:'→';color:var(--muted);font-size:10px;flex-shrink:0;margin-top:2px}
+.task-items li strong{color:var(--text);font-weight:600}
+
+/* folder card */
+.fcard{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;margin-bottom:14px}
+.fcard-head{padding:12px 18px;border-bottom:1px solid var(--border);font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:8px}
+.fcard-body{padding:16px 18px}
+
+/* deliverables */
+.delivs{display:flex;flex-wrap:wrap;gap:8px;padding:16px 18px;background:var(--card);border:1px solid var(--border);border-radius:10px}
+.delivs .dlabel{width:100%;font-size:9.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+.deliv{font-size:11.5px;font-weight:500;padding:5px 12px;border-radius:6px;border:1px solid}
+
+/* ── FINAL CHECKLIST ── */
+.checklist{list-style:none}
+.checklist li{display:flex;align-items:flex-start;gap:10px;padding:8px 0;font-size:12.5px;color:var(--dim);border-bottom:1px solid rgba(255,255,255,0.04)}
+.checklist li:last-child{border-bottom:none}
+.chkbox{width:15px;height:15px;border:1px solid var(--border2);border-radius:4px;flex-shrink:0;margin-top:2px}
+
+/* ── FOOTER ── */
+footer{padding:36px 48px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
+footer .fl{font-size:12px;color:var(--muted)}
+footer .fr{font-family:var(--mono);font-size:11px;color:var(--muted)}
+
+@media print{nav,.sidebar{display:none}.layout{grid-template-columns:1fr}main{padding:20px}body{background:#fff;color:#000}}
+</style>
+</head>
+<body>
+
+<nav>
+  <span class="nav-logo">Sentinel<span>Guard</span></span>
+  <div class="nav-links">
+    <a class="nav-link active" href="#modules">Modules</a>
+    <a class="nav-link" href="#mvc">MVC Flowchart</a>
+    <a class="nav-link" href="#week1">Week 1</a>
+    <a class="nav-link" href="#week2">Week 2</a>
+    <a class="nav-link" href="#week3">Week 3</a>
+    <a class="nav-link" href="#week4">Week 4</a>
+  </div>
+  <span class="nav-right">Java · MySQL · JavaFX · Maven · 4-Week Plan</span>
+</nav>
+
+<header class="hero">
+  <div class="hero-glow"></div>
+  <div class="hero-glow2"></div>
+  <div class="hero-eyebrow"><span class="dot"></span>Project Implementation Plan</div>
+  <h1>Sentinel<em> Guard</em></h1>
+  <p class="hero-sub">Multi-layer encrypted file vault — AES-256 + BCrypt + Envelope Encryption + JavaFX. Complete 4-week MVC roadmap with graphical system flowchart.</p>
+  <div class="stat-row">
+    <div class="stat"><div class="label">Architecture</div><div class="val">MVC Pattern</div></div>
+    <div class="stat"><div class="label">Backend</div><div class="val mono">Java 17+</div></div>
+    <div class="stat"><div class="label">Frontend</div><div class="val mono">JavaFX 21</div></div>
+    <div class="stat"><div class="label">Database</div><div class="val mono">MySQL 8</div></div>
+    <div class="stat"><div class="label">Build Tool</div><div class="val mono">Maven</div></div>
+    <div class="stat"><div class="label">Security</div><div class="val">3-Layer Auth</div></div>
+    <div class="stat"><div class="label">Encryption</div><div class="val mono">AES-256</div></div>
+    <div class="stat"><div class="label">Timeline</div><div class="val">4 Weeks</div></div>
+  </div>
+</header>
+
+<div class="layout">
+<aside class="sidebar">
+  <div class="sb-section">
+    <div class="sb-label">Sections</div>
+    <a class="sb-link" href="#modules"><span class="sq" style="background:var(--blue)"></span>Tech Modules<span class="badge">NEW</span></a>
+    <a class="sb-link" href="#mvc"><span class="sq" style="background:var(--purple)"></span>MVC Flowchart<span class="badge">NEW</span></a>
+    <a class="sb-link" href="#week1"><span class="sq" style="background:var(--red)"></span>Week 1 — Foundation</a>
+    <a class="sb-link" href="#week2"><span class="sq" style="background:var(--amber)"></span>Week 2 — Security</a>
+    <a class="sb-link" href="#week3"><span class="sq" style="background:var(--green)"></span>Week 3 — UI</a>
+    <a class="sb-link" href="#week4"><span class="sq" style="background:var(--blue)"></span>Week 4 — Polish</a>
+    <a class="sb-link" href="#final"><span class="sq" style="background:var(--purple)"></span>Deliverables</a>
+  </div>
+  <div class="sb-section">
+    <div class="sb-label">Security Stack</div>
+    <div style="font-size:12px;color:var(--dim);line-height:2.1;padding:0 4px">
+      <div style="display:flex;align-items:center;gap:8px"><span style="width:6px;height:6px;border-radius:50%;background:var(--red);flex-shrink:0"></span>Layer 1 — BCrypt password</div>
+      <div style="display:flex;align-items:center;gap:8px"><span style="width:6px;height:6px;border-radius:50%;background:var(--amber);flex-shrink:0"></span>Layer 2 — Security Q&amp;A</div>
+      <div style="display:flex;align-items:center;gap:8px"><span style="width:6px;height:6px;border-radius:50%;background:var(--green);flex-shrink:0"></span>Layer 3 — RAM Key Vault</div>
+      <div style="display:flex;align-items:center;gap:8px"><span style="width:6px;height:6px;border-radius:50%;background:var(--blue);flex-shrink:0"></span>Envelope Encryption</div>
+      <div style="display:flex;align-items:center;gap:8px"><span style="width:6px;height:6px;border-radius:50%;background:var(--purple);flex-shrink:0"></span>Recovery Code System</div>
+    </div>
+  </div>
+  <div class="sb-section">
+    <div class="sb-label">Key Classes</div>
+    <div style="font-family:var(--mono);font-size:10.5px;color:var(--dim);line-height:2;padding:0 4px">
+      <div style="color:var(--cyan)">AuthManager.java</div>
+      <div style="color:var(--cyan)">CryptoManager.java</div>
+      <div style="color:var(--cyan)">FileManager.java</div>
+      <div style="color:var(--cyan)">DatabaseManager.java</div>
+      <div style="color:var(--cyan)">SessionManager.java</div>
+      <div style="color:var(--green)">LoginView.fxml</div>
+      <div style="color:var(--green)">VaultView.fxml</div>
+      <div style="color:var(--pink)">LoginController.java</div>
+      <div style="color:var(--pink)">VaultController.java</div>
+    </div>
+  </div>
+</aside>
+
+<main>
+
+<!-- TIMELINE -->
+<div class="timeline">
+  <div class="tl"><div class="tl-wk" style="color:var(--red)">Week 1</div><div class="tl-title">Foundation</div><div class="tl-sub">Maven, DB schema, entity classes, BCrypt</div><div class="tl-bar" style="background:var(--red)"></div></div>
+  <div class="tl"><div class="tl-wk" style="color:var(--amber)">Week 2</div><div class="tl-title">Security Engine</div><div class="tl-sub">AES-256, 3-layer auth, file vault, RAM key</div><div class="tl-bar" style="background:var(--amber)"></div></div>
+  <div class="tl"><div class="tl-wk" style="color:var(--green)">Week 3</div><div class="tl-title">JavaFX UI</div><div class="tl-sub">6 FXML screens, controllers, scene routing</div><div class="tl-bar" style="background:var(--green)"></div></div>
+  <div class="tl"><div class="tl-wk" style="color:var(--blue)">Week 4</div><div class="tl-title">Integration</div><div class="tl-sub">Testing, error handling, JAR, demo prep</div><div class="tl-bar" style="background:var(--blue)"></div></div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════ -->
+<!-- SECTION 1: TECH MODULES -->
+<!-- ══════════════════════════════════════════════════════════════ -->
+<section class="section" id="modules">
+  <div class="section-eyebrow">Project Structure</div>
+  <div class="section-title">Frontend & Backend Modules</div>
+  <div class="section-desc">Sentinel Guard is split into two distinct modules following strict MVC separation. The Backend module owns all business logic, security, and data — the Frontend module owns all screens and user events. They communicate only through the Controller layer.</div>
+
+  <div class="modules-grid">
+
+    <!-- BACKEND MODULE -->
+    <div class="module" style="background:var(--card)">
+      <div class="module-header" style="background:rgba(34,211,238,0.04)">
+        <div class="module-icon-row">
+          <div class="module-icon" style="background:var(--cyan-bg)">⚙️</div>
+          <span class="module-tag" style="color:var(--cyan);border-color:rgba(34,211,238,0.3);background:var(--cyan-bg)">Backend Module</span>
+        </div>
+        <div class="module-title">Java Backend</div>
+        <div class="module-desc">All security operations, database access, encryption, and business rules. Zero UI code — pure logic layer running on the JVM.</div>
+      </div>
+      <div class="module-body">
+        <div class="lang-list">
+          <div class="lang"><span class="dot" style="background:#e86f00"></span>Java 17+<span style="font-size:10px;color:var(--muted);margin-left:4px;font-weight:400">Core language</span></div>
+          <div class="lang"><span class="dot" style="background:var(--purple)"></span>MySQL 8<span style="font-size:10px;color:var(--muted);margin-left:4px;font-weight:400">Persistence</span></div>
+          <div class="lang"><span class="dot" style="background:var(--amber)"></span>Maven<span style="font-size:10px;color:var(--muted);margin-left:4px;font-weight:400">Build tool</span></div>
+          <div class="lang"><span class="dot" style="background:var(--red)"></span>BCrypt<span style="font-size:10px;color:var(--muted);margin-left:4px;font-weight:400">jbcrypt lib</span></div>
+          <div class="lang"><span class="dot" style="background:var(--blue)"></span>AES-256<span style="font-size:10px;color:var(--muted);margin-left:4px;font-weight:400">javax.crypto</span></div>
+          <div class="lang"><span class="dot" style="background:var(--green)"></span>PBKDF2<span style="font-size:10px;color:var(--muted);margin-left:4px;font-weight:400">Key stretching</span></div>
+          <div class="lang"><span class="dot" style="background:var(--cyan)"></span>JDBC<span style="font-size:10px;color:var(--muted);margin-left:4px;font-weight:400">DB driver</span></div>
+        </div>
+        <div class="ftree">
+          <span class="tree-line"><span class="folder">com/sentinel/</span></span>
+          <span class="tree-line i1"><span class="folder">model/</span> <span class="cmt">— Entity classes (pure data)</span></span>
+          <span class="tree-line i2"><span class="java">User.java</span> <span class="cmt">id, username, passHash, masterKey</span></span>
+          <span class="tree-line i2"><span class="java">FileRecord.java</span> <span class="cmt">fileId, name, encPath, date</span></span>
+          <span class="tree-line i2"><span class="java">AuditLog.java</span> <span class="cmt">logId, username, event, time</span></span>
+          <span class="tree-line i1"><span class="folder">db/</span> <span class="cmt">— Database layer</span></span>
+          <span class="tree-line i2"><span class="java">DatabaseManager.java</span> <span class="cmt">Singleton JDBC connection</span></span>
+          <span class="tree-line i2"><span class="java">AuthManager.java</span> <span class="cmt">register, login, 2FA, audit</span></span>
+          <span class="tree-line i2"><span class="java">FileRepository.java</span> <span class="cmt">CRUD for file_metadata</span></span>
+          <span class="tree-line i1"><span class="folder">security/</span> <span class="cmt">— Cryptography layer</span></span>
+          <span class="tree-line i2"><span class="java">CryptoManager.java</span> <span class="cmt">AES encrypt/decrypt, key wrap</span></span>
+          <span class="tree-line i2"><span class="java">PasswordHasher.java</span> <span class="cmt">BCrypt hash + verify</span></span>
+          <span class="tree-line i1"><span class="folder">core/</span> <span class="cmt">— Business logic</span></span>
+          <span class="tree-line i2"><span class="java">FileManager.java</span> <span class="cmt">vault, read-to-RAM, shred</span></span>
+          <span class="tree-line i2"><span class="java">SessionManager.java</span> <span class="cmt">RAM key holder, session state</span></span>
+          <span class="tree-line i1"><span class="folder">resources/</span></span>
+          <span class="tree-line i2"><span class="sql">schema.sql</span> <span class="cmt">CREATE TABLE users, file_metadata, audit_log</span></span>
+          <span class="tree-line i2"><span class="sql">demo_data.sql</span> <span class="cmt">Seed data for demo</span></span>
+          <span class="tree-line i2"><span class="xml">pom.xml</span> <span class="cmt">Maven deps: mysql, jbcrypt, javafx</span></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- FRONTEND MODULE -->
+    <div class="module" style="background:var(--card)">
+      <div class="module-header" style="background:rgba(74,222,128,0.04)">
+        <div class="module-icon-row">
+          <div class="module-icon" style="background:var(--green-bg)">🖥️</div>
+          <span class="module-tag" style="color:var(--green);border-color:rgba(74,222,128,0.3);background:var(--green-bg)">Frontend Module</span>
+        </div>
+        <div class="module-title">JavaFX Frontend</div>
+        <div class="module-desc">All user-facing screens, event handling, and UI state. Built with FXML templates and SceneBuilder. Zero business logic — delegates all operations to the Backend via Controllers.</div>
+      </div>
+      <div class="module-body">
+        <div class="lang-list">
+          <div class="lang"><span class="dot" style="background:var(--green)"></span>JavaFX 21<span style="font-size:10px;color:var(--muted);margin-left:4px;font-weight:400">UI framework</span></div>
+          <div class="lang"><span class="dot" style="background:#c084fc"></span>FXML<span style="font-size:10px;color:var(--muted);margin-left:4px;font-weight:400">XML layout</span></div>
+          <div class="lang"><span class="dot" style="background:var(--pink)"></span>CSS<span style="font-size:10px;color:var(--muted);margin-left:4px;font-weight:400">JavaFX styling</span></div>
+          <div class="lang"><span class="dot" style="background:var(--blue)"></span>SceneBuilder<span style="font-size:10px;color:var(--muted);margin-left:4px;font-weight:400">Visual designer</span></div>
+        </div>
+        <div class="ftree">
+          <span class="tree-line"><span class="folder">com/sentinel/</span></span>
+          <span class="tree-line i1"><span class="folder">app/</span> <span class="cmt">— Application entry</span></span>
+          <span class="tree-line i2"><span class="java">MainApp.java</span> <span class="cmt">extends Application, start()</span></span>
+          <span class="tree-line i2"><span class="java">SceneRouter.java</span> <span class="cmt">static switchTo(fxml) method</span></span>
+          <span class="tree-line i1"><span class="folder">controllers/</span> <span class="cmt">— One controller per screen</span></span>
+          <span class="tree-line i2"><span class="java">LoginController.java</span> <span class="cmt">handleLogin(), handleRegister()</span></span>
+          <span class="tree-line i2"><span class="java">RegisterController.java</span> <span class="cmt">handleRegister(), showRecovery()</span></span>
+          <span class="tree-line i2"><span class="java">SecurityQController.java</span> <span class="cmt">handleSubmit(), handleRecovery()</span></span>
+          <span class="tree-line i2"><span class="java">DashboardController.java</span> <span class="cmt">initialize(), handleLogout()</span></span>
+          <span class="tree-line i2"><span class="java">VaultController.java</span> <span class="cmt">loadFiles(), upload(), open()</span></span>
+          <span class="tree-line i2"><span class="java">RecoveryController.java</span> <span class="cmt">handleUnlock(code)</span></span>
+          <span class="tree-line i1"><span class="folder">views/</span> <span class="cmt">— FXML screen templates</span></span>
+          <span class="tree-line i2"><span class="fxml">LoginView.fxml</span> <span class="cmt">Logo, username, password</span></span>
+          <span class="tree-line i2"><span class="fxml">RegisterView.fxml</span> <span class="cmt">Registration + security Q&A</span></span>
+          <span class="tree-line i2"><span class="fxml">SecurityQView.fxml</span> <span class="cmt">Layer 2 answer screen</span></span>
+          <span class="tree-line i2"><span class="fxml">DashboardView.fxml</span> <span class="cmt">Welcome, stats, navigation</span></span>
+          <span class="tree-line i2"><span class="fxml">VaultView.fxml</span> <span class="cmt">TableView + file actions</span></span>
+          <span class="tree-line i2"><span class="fxml">RecoveryView.fxml</span> <span class="cmt">Recovery code unlock</span></span>
+          <span class="tree-line i1"><span class="folder">css/</span></span>
+          <span class="tree-line i2"><span class="css">sentinel.css</span> <span class="cmt">Dark theme, buttons, tables</span></span>
+          <span class="tree-line i1"><span class="folder">assets/</span></span>
+          <span class="tree-line i2"><span class="cmt">logo.png — icons/</span></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- How they connect -->
+  <div style="background:var(--card2);border:1px solid var(--border);border-radius:12px;padding:20px 24px;display:flex;align-items:center;gap:20px;flex-wrap:wrap">
+    <div style="font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);flex-shrink:0">Module Communication</div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12.5px">
+      <span style="background:var(--green-bg);border:1px solid rgba(74,222,128,0.25);color:var(--green);padding:5px 12px;border-radius:6px;font-weight:600">JavaFX View (FXML)</span>
+      <span style="color:var(--muted)">fires event →</span>
+      <span style="background:var(--blue-bg);border:1px solid rgba(96,165,250,0.25);color:var(--blue);padding:5px 12px;border-radius:6px;font-weight:600">Controller (Java)</span>
+      <span style="color:var(--muted)">calls →</span>
+      <span style="background:var(--cyan-bg);border:1px solid rgba(34,211,238,0.25);color:var(--cyan);padding:5px 12px;border-radius:6px;font-weight:600">Backend Model (Java)</span>
+      <span style="color:var(--muted)">reads/writes →</span>
+      <span style="background:var(--purple-bg);border:1px solid rgba(167,139,250,0.25);color:var(--purple);padding:5px 12px;border-radius:6px;font-weight:600">MySQL Database</span>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════ -->
+<!-- SECTION 2: MVC GRAPHICAL FLOWCHART -->
+<!-- ══════════════════════════════════════════════════════════════ -->
+<section class="section" id="mvc">
+  <div class="section-eyebrow">System Architecture</div>
+  <div class="section-title">MVC Control Flow Diagram</div>
+  <div class="section-desc">The complete graphical flowchart showing how control transfers between layers — from user action to database and back. Every arrow shows an actual method call or data transfer in the system.</div>
+
+  <div class="mvc-diagram-wrap">
+    <svg width="900" viewBox="0 0 900 1420" xmlns="http://www.w3.org/2000/svg" role="img" style="max-width:100%;display:block;margin:0 auto">
+      <title>Sentinel Guard MVC Control Flow</title>
+      <desc>Full flowchart from user login through 3-layer auth to file vault operations</desc>
+      <defs>
+        <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </marker>
+        <marker id="arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M2 1L8 5L2 9" fill="none" stroke="#f87171" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </marker>
+        <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M2 1L8 5L2 9" fill="none" stroke="#4ade80" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </marker>
+      </defs>
+
+      <!-- ═══ LAYER LABELS (left side) ═══ -->
+      <!-- VIEW label -->
+      <rect x="8" y="60" width="52" height="240" rx="6" fill="#1a2a1a" stroke="#4ade80" stroke-width="0.5" opacity="0.8"/>
+      <text font-family="'JetBrains Mono',monospace" font-size="11" font-weight="700" fill="#4ade80" letter-spacing="3" transform="translate(30,285) rotate(-90)" text-anchor="middle">VIEW</text>
+
+      <!-- CONTROLLER label -->
+      <rect x="8" y="330" width="52" height="300" rx="6" fill="#1a1a2e" stroke="#60a5fa" stroke-width="0.5" opacity="0.8"/>
+      <text font-family="'JetBrains Mono',monospace" font-size="11" font-weight="700" fill="#60a5fa" letter-spacing="2" transform="translate(30,530) rotate(-90)" text-anchor="middle">CONTROLLER</text>
+
+      <!-- MODEL label -->
+      <rect x="8" y="660" width="52" height="720" rx="6" fill="#1e1a2e" stroke="#a78bfa" stroke-width="0.5" opacity="0.8"/>
+      <text font-family="'JetBrains Mono',monospace" font-size="11" font-weight="700" fill="#a78bfa" letter-spacing="3" transform="translate(30,1060) rotate(-90)" text-anchor="middle">MODEL</text>
+
+      <!-- ═══ ROW 0: START ═══ -->
+      <!-- START pill -->
+      <rect x="335" y="20" width="140" height="36" rx="18" fill="#222" stroke="#555" stroke-width="0.5"/>
+      <text font-family="'Syne',sans-serif" font-size="13" font-weight="700" fill="#aaa" text-anchor="middle" dominant-baseline="central" x="405" y="38">User opens app</text>
+      <line x1="405" y1="56" x2="405" y2="74" stroke="#555" stroke-width="1" marker-end="url(#arr)"/>
+
+      <!-- ═══ ROW 1: VIEW — Login Screen ═══ -->
+      <rect x="240" y="74" width="330" height="56" rx="10" fill="#162416" stroke="#4ade80" stroke-width="1"/>
+      <text font-family="'Syne',sans-serif" font-size="13" font-weight="700" fill="#4ade80" text-anchor="middle" dominant-baseline="central" x="405" y="94">LoginView.fxml</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#6ee7a0" text-anchor="middle" dominant-baseline="central" x="405" y="114">Username + Password fields shown</text>
+      <line x1="405" y1="130" x2="405" y2="148" stroke="#60a5fa" stroke-width="1.5" marker-end="url(#arr)"/>
+      <text font-family="'Syne',sans-serif" font-size="10" fill="#60a5fa" text-anchor="middle" x="453" y="142">handleLogin()</text>
+
+      <!-- ═══ ROW 2: CONTROLLER — LoginController ═══ -->
+      <rect x="240" y="148" width="330" height="56" rx="10" fill="#141426" stroke="#60a5fa" stroke-width="1"/>
+      <text font-family="'Syne',sans-serif" font-size="13" font-weight="700" fill="#60a5fa" text-anchor="middle" dominant-baseline="central" x="405" y="168">LoginController.java</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#93c5fd" text-anchor="middle" dominant-baseline="central" x="405" y="188">Reads fields → calls AuthManager.login()</text>
+      <line x1="405" y1="204" x2="405" y2="222" stroke="#a78bfa" stroke-width="1.5" marker-end="url(#arr)"/>
+      <text font-family="'Syne',sans-serif" font-size="10" fill="#a78bfa" text-anchor="middle" x="453" y="216">login(user,pass)</text>
+
+      <!-- ═══ ROW 3: MODEL — AuthManager Layer 1 ═══ -->
+      <rect x="200" y="222" width="410" height="56" rx="10" fill="#1e1528" stroke="#a78bfa" stroke-width="1"/>
+      <text font-family="'Syne',sans-serif" font-size="13" font-weight="700" fill="#a78bfa" text-anchor="middle" dominant-baseline="central" x="405" y="242">AuthManager.java — Layer 1</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#c4b5fd" text-anchor="middle" dominant-baseline="central" x="405" y="262">PasswordHasher.verify(pass, storedHash)</text>
+
+      <!-- DECISION: password correct? -->
+      <polygon points="405,295 490,322 405,350 320,322" fill="#1a1412" stroke="#fbbf24" stroke-width="1"/>
+      <text font-family="'Syne',sans-serif" font-size="11" font-weight="700" fill="#fbbf24" text-anchor="middle" dominant-baseline="central" x="405" y="319">Password correct?</text>
+      <!-- Arrow in from box above -->
+      <line x1="405" y1="278" x2="405" y2="295" stroke="#a78bfa" stroke-width="1" marker-end="url(#arr)"/>
+      <!-- NO path — goes right -->
+      <line x1="490" y1="322" x2="570" y2="322" stroke="#f87171" stroke-width="1.5" marker-end="url(#arr-red)"/>
+      <text font-family="'Syne',sans-serif" font-size="10" fill="#f87171" x="496" y="316">NO</text>
+      <!-- YES path — goes down -->
+      <line x1="405" y1="350" x2="405" y2="368" stroke="#4ade80" stroke-width="1.5" marker-end="url(#arr-green)"/>
+      <text font-family="'Syne',sans-serif" font-size="10" fill="#4ade80" text-anchor="middle" x="423" y="362">YES</text>
+
+      <!-- FAIL box (right) -->
+      <rect x="570" y="298" width="180" height="48" rx="8" fill="#1f0e0e" stroke="#f87171" stroke-width="0.8"/>
+      <text font-family="'Syne',sans-serif" font-size="12" font-weight="700" fill="#f87171" text-anchor="middle" dominant-baseline="central" x="660" y="315">Login Failed</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#fca5a5" text-anchor="middle" dominant-baseline="central" x="660" y="334">recordFailedLogin() → DB</text>
+      <!-- fail arrow back to view -->
+      <path d="M660 346 L660 388 L800 388 L800 102 L570 102" fill="none" stroke="#f87171" stroke-width="1" stroke-dasharray="5,3" marker-end="url(#arr-red)"/>
+      <text font-family="'Syne',sans-serif" font-size="10" fill="#f87171" x="698" y="384">Show error label</text>
+
+      <!-- ═══ ROW 4: MODEL — AuthManager Layer 2 ═══ -->
+      <rect x="200" y="368" width="410" height="56" rx="10" fill="#1e1528" stroke="#a78bfa" stroke-width="1"/>
+      <text font-family="'Syne',sans-serif" font-size="13" font-weight="700" fill="#a78bfa" text-anchor="middle" dominant-baseline="central" x="405" y="388">AuthManager.java — Layer 2</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#c4b5fd" text-anchor="middle" dominant-baseline="central" x="405" y="408">getSecurityQuestion() → prompt user</text>
+      <line x1="405" y1="424" x2="405" y2="442" stroke="#a78bfa" stroke-width="1" marker-end="url(#arr)"/>
+
+      <!-- DECISION: 2FA correct? -->
+      <polygon points="405,442 490,468 405,494 320,468" fill="#1a1412" stroke="#fbbf24" stroke-width="1"/>
+      <text font-family="'Syne',sans-serif" font-size="11" font-weight="700" fill="#fbbf24" text-anchor="middle" dominant-baseline="central" x="405" y="465">2FA answer correct?</text>
+      <!-- NO right -->
+      <line x1="490" y1="468" x2="570" y2="468" stroke="#f87171" stroke-width="1.5" marker-end="url(#arr-red)"/>
+      <text font-family="'Syne',sans-serif" font-size="10" fill="#f87171" x="496" y="462">NO</text>
+      <!-- YES down -->
+      <line x1="405" y1="494" x2="405" y2="512" stroke="#4ade80" stroke-width="1.5" marker-end="url(#arr-green)"/>
+      <text font-family="'Syne',sans-serif" font-size="10" fill="#4ade80" text-anchor="middle" x="423" y="506">YES</text>
+
+      <!-- 2FA fail box -->
+      <rect x="570" y="444" width="180" height="48" rx="8" fill="#1f0e0e" stroke="#f87171" stroke-width="0.8"/>
+      <text font-family="'Syne',sans-serif" font-size="12" font-weight="700" fill="#f87171" text-anchor="middle" dominant-baseline="central" x="660" y="461">2FA Failed</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#fca5a5" text-anchor="middle" dominant-baseline="central" x="660" y="480">Show wrong answer error</text>
+
+      <!-- ═══ ROW 5: MODEL — Layer 3 RAM Key ═══ -->
+      <rect x="200" y="512" width="410" height="56" rx="10" fill="#1e1528" stroke="#a78bfa" stroke-width="1"/>
+      <text font-family="'Syne',sans-serif" font-size="13" font-weight="700" fill="#a78bfa" text-anchor="middle" dominant-baseline="central" x="405" y="532">CryptoManager + SessionManager — Layer 3</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#c4b5fd" text-anchor="middle" dominant-baseline="central" x="405" y="552">unwrapKey(encMasterKey) → store in RAM</text>
+      <line x1="405" y1="568" x2="405" y2="586" stroke="#60a5fa" stroke-width="1.5" marker-end="url(#arr)"/>
+      <text font-family="'Syne',sans-serif" font-size="10" fill="#60a5fa" text-anchor="middle" x="453" y="580">route to Dashboard</text>
+
+      <!-- ═══ ROW 6: CONTROLLER — DashboardController ═══ -->
+      <rect x="240" y="586" width="330" height="56" rx="10" fill="#141426" stroke="#60a5fa" stroke-width="1"/>
+      <text font-family="'Syne',sans-serif" font-size="13" font-weight="700" fill="#60a5fa" text-anchor="middle" dominant-baseline="central" x="405" y="606">DashboardController.java</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#93c5fd" text-anchor="middle" dominant-baseline="central" x="405" y="626">initialize() → load user stats</text>
+      <line x1="405" y1="642" x2="405" y2="660" stroke="#4ade80" stroke-width="1.5" marker-end="url(#arr)"/>
+
+      <!-- ═══ ROW 7: VIEW — Dashboard ═══ -->
+      <rect x="240" y="660" width="330" height="56" rx="10" fill="#162416" stroke="#4ade80" stroke-width="1"/>
+      <text font-family="'Syne',sans-serif" font-size="13" font-weight="700" fill="#4ade80" text-anchor="middle" dominant-baseline="central" x="405" y="680">DashboardView.fxml</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#6ee7a0" text-anchor="middle" dominant-baseline="central" x="405" y="700">Welcome, file count, nav to Vault</text>
+
+      <!-- User clicks "Go to Vault" -->
+      <line x1="405" y1="716" x2="405" y2="734" stroke="#60a5fa" stroke-width="1.5" marker-end="url(#arr)"/>
+      <text font-family="'Syne',sans-serif" font-size="10" fill="#60a5fa" text-anchor="middle" x="455" y="728">goToVault()</text>
+
+      <!-- ═══ ROW 8: CONTROLLER + VIEW — Vault ═══ -->
+      <rect x="80" y="734" width="280" height="56" rx="10" fill="#162416" stroke="#4ade80" stroke-width="1"/>
+      <text font-family="'Syne',sans-serif" font-size="13" font-weight="700" fill="#4ade80" text-anchor="middle" dominant-baseline="central" x="220" y="754">VaultView.fxml</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#6ee7a0" text-anchor="middle" dominant-baseline="central" x="220" y="774">TableView of vaulted files</text>
+
+      <rect x="400" y="734" width="300" height="56" rx="10" fill="#141426" stroke="#60a5fa" stroke-width="1"/>
+      <text font-family="'Syne',sans-serif" font-size="13" font-weight="700" fill="#60a5fa" text-anchor="middle" dominant-baseline="central" x="550" y="754">VaultController.java</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#93c5fd" text-anchor="middle" dominant-baseline="central" x="550" y="774">loadFiles() → FileRepository.getAll()</text>
+
+      <!-- Connect them -->
+      <line x1="360" y1="762" x2="400" y2="762" stroke="#aaa" stroke-width="0.8" stroke-dasharray="4,3"/>
+
+      <!-- Two paths from VaultController: Upload and Open -->
+      <!-- UPLOAD path -->
+      <line x1="480" y1="790" x2="400" y2="830" stroke="#fbbf24" stroke-width="1.5" marker-end="url(#arr)"/>
+      <text font-family="'Syne',sans-serif" font-size="10" fill="#fbbf24" x="412" y="818">handleUpload()</text>
+
+      <!-- OPEN path -->
+      <line x1="620" y1="790" x2="700" y2="830" stroke="#22d3ee" stroke-width="1.5" marker-end="url(#arr)"/>
+      <text font-family="'Syne',sans-serif" font-size="10" fill="#22d3ee" x="624" y="818">handleOpen()</text>
+
+      <!-- ═══ ROW 9: MODEL — FileManager Upload path ═══ -->
+      <rect x="200" y="830" width="260" height="70" rx="10" fill="#1e1528" stroke="#a78bfa" stroke-width="1"/>
+      <text font-family="'Syne',sans-serif" font-size="13" font-weight="700" fill="#a78bfa" text-anchor="middle" dominant-baseline="central" x="330" y="854">FileManager.vaultFile()</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#c4b5fd" text-anchor="middle" x="330" y="874">1. Check sessionKey ≠ null</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#c4b5fd" text-anchor="middle" x="330" y="890">2. CryptoManager.encryptFile()</text>
+
+      <!-- ═══ ROW 9: MODEL — FileManager Open path ═══ -->
+      <rect x="530" y="830" width="260" height="70" rx="10" fill="#1e1528" stroke="#a78bfa" stroke-width="1"/>
+      <text font-family="'Syne',sans-serif" font-size="13" font-weight="700" fill="#a78bfa" text-anchor="middle" dominant-baseline="central" x="660" y="854">FileManager.readVaultedFile()</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#c4b5fd" text-anchor="middle" x="660" y="874">1. Fetch path from DB</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#c4b5fd" text-anchor="middle" x="660" y="890">2. decryptFileToRAM()</text>
+
+      <!-- Upload → CryptoManager -->
+      <line x1="330" y1="900" x2="330" y2="930" stroke="#a78bfa" stroke-width="1.5" marker-end="url(#arr)"/>
+
+      <!-- Open → CryptoManager -->
+      <line x1="660" y1="900" x2="660" y2="930" stroke="#a78bfa" stroke-width="1.5" marker-end="url(#arr)"/>
+
+      <!-- ═══ ROW 10: MODEL — CryptoManager ═══ -->
+      <rect x="80" y="930" width="360" height="70" rx="10" fill="#1e1528" stroke="#a78bfa" stroke-width="1"/>
+      <text font-family="'Syne',sans-serif" font-size="13" font-weight="700" fill="#a78bfa" text-anchor="middle" dominant-baseline="central" x="260" y="954">CryptoManager.java</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#c4b5fd" text-anchor="middle" x="260" y="972">encryptFile() → writes .enc → deletes original</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#c4b5fd" text-anchor="middle" x="260" y="988">sessionKey (from RAM) is used here</text>
+
+      <rect x="490" y="930" width="320" height="70" rx="10" fill="#1e1528" stroke="#22d3ee" stroke-width="1"/>
+      <text font-family="'Syne',sans-serif" font-size="13" font-weight="700" fill="#22d3ee" text-anchor="middle" dominant-baseline="central" x="650" y="954">Zero-Visibility Decryption</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#67e8f9" text-anchor="middle" x="650" y="972">decryptFileToRAM() → String in RAM</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#67e8f9" text-anchor="middle" x="650" y="988">Nothing written to disk</text>
+
+      <!-- Arrows down to DB -->
+      <line x1="260" y1="1000" x2="260" y2="1030" stroke="#a78bfa" stroke-width="1.5" marker-end="url(#arr)"/>
+
+      <!-- Open path back to controller -->
+      <line x1="650" y1="1000" x2="650" y2="1052" stroke="#22d3ee" stroke-width="1.5" marker-end="url(#arr)"/>
+
+      <!-- ═══ ROW 11: DATABASE ═══ -->
+      <rect x="80" y="1030" width="360" height="56" rx="10" fill="#1a1228" stroke="#6d28d9" stroke-width="1.5"/>
+      <text font-family="'Syne',sans-serif" font-size="13" font-weight="700" fill="#c4b5fd" text-anchor="middle" dominant-baseline="central" x="260" y="1050">DatabaseManager + MySQL</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#a5b4fc" text-anchor="middle" dominant-baseline="central" x="260" y="1070">INSERT into file_metadata (path, username)</text>
+
+      <!-- ═══ ROW 11 right: Display content ═══ -->
+      <rect x="490" y="1052" width="320" height="56" rx="10" fill="#141426" stroke="#60a5fa" stroke-width="1"/>
+      <text font-family="'Syne',sans-serif" font-size="13" font-weight="700" fill="#60a5fa" text-anchor="middle" dominant-baseline="central" x="650" y="1072">VaultController → View</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#93c5fd" text-anchor="middle" dominant-baseline="central" x="650" y="1092">Show content in TextArea dialog (RAM only)</text>
+
+      <!-- DB success back to controller -->
+      <line x1="260" y1="1086" x2="260" y2="1118" stroke="#4ade80" stroke-width="1.5" marker-end="url(#arr-green)"/>
+
+      <!-- ═══ ROW 12: Vault refreshes ═══ -->
+      <rect x="80" y="1118" width="360" height="56" rx="10" fill="#141426" stroke="#60a5fa" stroke-width="1"/>
+      <text font-family="'Syne',sans-serif" font-size="13" font-weight="700" fill="#60a5fa" text-anchor="middle" dominant-baseline="central" x="260" y="1138">VaultController.loadFiles()</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#93c5fd" text-anchor="middle" dominant-baseline="central" x="260" y="1158">FileRepository.getAllFilesForUser()</text>
+
+      <!-- Back up to table view -->
+      <path d="M80 1146 L50 1146 L50 762 L80 762" fill="none" stroke="#4ade80" stroke-width="1" stroke-dasharray="5,3" marker-end="url(#arr-green)"/>
+      <text font-family="'Syne',sans-serif" font-size="10" fill="#4ade80" x="12" y="960" transform="rotate(-90,32,960)">refresh table</text>
+
+      <!-- ═══ LOGOUT FLOW ═══ -->
+      <line x1="405" y1="678" x2="820" y2="678" stroke="#f87171" stroke-width="1" stroke-dasharray="5,3"/>
+      <line x1="820" y1="678" x2="820" y2="1200" stroke="#f87171" stroke-width="1" stroke-dasharray="5,3"/>
+      <rect x="730" y="1200" width="160" height="52" rx="10" fill="#1f0e0e" stroke="#f87171" stroke-width="1"/>
+      <text font-family="'Syne',sans-serif" font-size="12" font-weight="700" fill="#f87171" text-anchor="middle" dominant-baseline="central" x="810" y="1218">Logout</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#fca5a5" text-anchor="middle" dominant-baseline="central" x="810" y="1238">SessionManager.logout()</text>
+      <text font-family="'Syne',sans-serif" font-size="10" fill="#f87171" x="718" y="688">handleLogout()</text>
+      <line x1="820" y1="1200" x2="820" y2="1200" stroke="#f87171" stroke-width="1" marker-end="url(#arr-red)"/>
+
+      <!-- RAM Key wipe -->
+      <rect x="730" y="1272" width="160" height="48" rx="10" fill="#1f0e0e" stroke="#f87171" stroke-width="0.8"/>
+      <text font-family="'Syne',sans-serif" font-size="12" font-weight="700" fill="#f87171" text-anchor="middle" dominant-baseline="central" x="810" y="1289">RAM Key Wiped</text>
+      <text font-family="'JetBrains Mono',monospace" font-size="10" fill="#fca5a5" text-anchor="middle" dominant-baseline="central" x="810" y="1308">currentSessionKey = null</text>
+      <line x1="810" y1="1252" x2="810" y2="1272" stroke="#f87171" stroke-width="1" marker-end="url(#arr-red)"/>
+
+      <!-- Route back to Login -->
+      <path d="M730 1296 L650 1296 L650 1350 L405 1350 L405 1380" fill="none" stroke="#f87171" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arr-red)"/>
+      <rect x="300" y="1360" width="210" height="40" rx="18" fill="#222" stroke="#555" stroke-width="0.5"/>
+      <text font-family="'Syne',sans-serif" font-size="12" font-weight="700" fill="#aaa" text-anchor="middle" dominant-baseline="central" x="405" y="1380">Return to Login screen</text>
+
+      <!-- ═══ LEGEND ═══ -->
+      <rect x="78" y="1200" width="560" height="160" rx="10" fill="#111" stroke="#333" stroke-width="0.5"/>
+      <text font-family="'Syne',sans-serif" font-size="12" font-weight="700" fill="#666" x="100" y="1226">Legend</text>
+      <!-- items -->
+      <rect x="100" y="1242" width="16" height="16" rx="3" fill="#162416" stroke="#4ade80" stroke-width="1"/>
+      <text font-family="'Syne',sans-serif" font-size="11" fill="#9ca3af" x="124" y="1254">View layer (FXML screens)</text>
+      <rect x="100" y="1270" width="16" height="16" rx="3" fill="#141426" stroke="#60a5fa" stroke-width="1"/>
+      <text font-family="'Syne',sans-serif" font-size="11" fill="#9ca3af" x="124" y="1282">Controller layer</text>
+      <rect x="100" y="1298" width="16" height="16" rx="3" fill="#1e1528" stroke="#a78bfa" stroke-width="1"/>
+      <text font-family="'Syne',sans-serif" font-size="11" fill="#9ca3af" x="124" y="1310">Model layer (Java + MySQL)</text>
+      <rect x="100" y="1326" width="16" height="16" rx="3" fill="#1f0e0e" stroke="#f87171" stroke-width="1"/>
+      <text font-family="'Syne',sans-serif" font-size="11" fill="#9ca3af" x="124" y="1338">Error / rejection path</text>
+      <!-- right col -->
+      <line x1="380" y1="1250" x2="408" y2="1250" stroke="#4ade80" stroke-width="1.5" marker-end="url(#arr-green)"/>
+      <text font-family="'Syne',sans-serif" font-size="11" fill="#9ca3af" x="415" y="1254">Success flow</text>
+      <line x1="380" y1="1278" x2="408" y2="1278" stroke="#f87171" stroke-width="1.5" marker-end="url(#arr-red)"/>
+      <text font-family="'Syne',sans-serif" font-size="11" fill="#9ca3af" x="415" y="1282">Failure / error flow</text>
+      <line x1="380" y1="1306" x2="408" y2="1306" stroke="#aaa" stroke-width="1" stroke-dasharray="5,3" marker-end="url(#arr)"/>
+      <text font-family="'Syne',sans-serif" font-size="11" fill="#9ca3af" x="415" y="1310">Return / refresh path</text>
+      <polygon points="508,1326 548,1338 508,1350 468,1338" fill="#1a1412" stroke="#fbbf24" stroke-width="0.8"/>
+      <text font-family="'Syne',sans-serif" font-size="10" font-weight="700" fill="#fbbf24" text-anchor="middle" dominant-baseline="central" x="508" y="1338">Decision</text>
+      <text font-family="'Syne',sans-serif" font-size="11" fill="#9ca3af" x="558" y="1342">Yes/No branch</text>
+    </svg>
+  </div>
+
+  <!-- legend note -->
+  <div style="background:var(--card2);border:1px solid var(--border);border-radius:10px;padding:14px 20px;font-size:12.5px;color:var(--dim);line-height:1.7;margin-top:12px">
+    The diagram reads top-to-bottom. Green arrows = success path, Red arrows = failure/error path, Dashed lines = return/refresh flows. Diamond shapes are decision points where control branches based on security check results. Layer labels on the left show which architectural layer each row belongs to.
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════ -->
+<!-- WEEK 1 -->
+<!-- ══════════════════════════════════════════════════════════════ -->
+<section class="section" id="week1">
+  <div class="week-header">
+    <span class="week-pill" style="color:var(--red);border-color:rgba(248,113,113,0.35);background:var(--red-bg)">Week 1</span>
+    <div>
+      <div class="week-info-title">Project Foundation & Model Layer</div>
+      <div class="week-info-sub">Goal: Maven project builds, DB connected, all entity classes done, BCrypt working in console</div>
+    </div>
+  </div>
+  <div class="tasks">
+    <div class="task"><div class="task-title"><span>⚙️</span>Environment Setup</div><ul class="task-items"><li>Install <strong>JDK 17+</strong> and IntelliJ IDEA</li><li>Create <strong>Maven project</strong> with JavaFX archetype</li><li>Add <strong>pom.xml deps</strong>: javafx, mysql-connector, jbcrypt, maven-shade</li><li>Configure <strong>module-info.java</strong> for JavaFX modules</li></ul></div>
+    <div class="task"><div class="task-title"><span>🗄️</span>Database & Schema</div><ul class="task-items"><li>Install MySQL 8, create <strong>sentinel_guard_db</strong></li><li>Write <strong>schema.sql</strong>: users, file_metadata, audit_log tables</li><li>Implement <strong>DatabaseManager.java</strong> singleton JDBC</li><li>Write <strong>init.sql</strong> seed with one test user</li></ul></div>
+    <div class="task"><div class="task-title"><span>📦</span>Entity Classes (Model)</div><ul class="task-items"><li>Implement <strong>User.java</strong> — all fields, getters only</li><li>Implement <strong>FileRecord.java</strong> entity</li><li>Implement <strong>AuditLog.java</strong> entity</li><li>Implement <strong>SessionManager.java</strong> — RAM key singleton</li></ul></div>
+    <div class="task"><div class="task-title"><span>🔑</span>Password Security</div><ul class="task-items"><li>Implement <strong>PasswordHasher.java</strong> with BCrypt salt=12</li><li>Test <code>hash()</code> produces different output each time</li><li>Test <code>verify()</code> against stored hash</li><li>Console test from <strong>Test.java</strong> main()</li></ul></div>
+  </div>
+  <div class="fcard"><div class="fcard-head">📁 Files to Create — Week 1</div><div class="fcard-body"><div class="ftree">
+    <span class="tree-line"><span class="folder">sentinel-guard/</span></span>
+    <span class="tree-line i1"><span class="xml">pom.xml</span> <span class="cmt">— javafx-controls, mysql-connector-java, jbcrypt, maven-shade-plugin</span></span>
+    <span class="tree-line i1"><span class="folder">src/main/java/com/sentinel/</span></span>
+    <span class="tree-line i2"><span class="folder">model/</span></span>
+    <span class="tree-line i3"><span class="java">User.java</span> <span class="cmt">— int id, String username, String passHash, String encMasterKey, String encRecoveryKey</span></span>
+    <span class="tree-line i3"><span class="java">FileRecord.java</span> <span class="cmt">— int fileId, String username, String originalName, String encryptedPath, Timestamp vaultDate</span></span>
+    <span class="tree-line i3"><span class="java">AuditLog.java</span> <span class="cmt">— int logId, String username, String eventType, Timestamp eventTime</span></span>
+    <span class="tree-line i2"><span class="folder">db/</span></span>
+    <span class="tree-line i3"><span class="java">DatabaseManager.java</span> <span class="cmt">— private static Connection, getConnection(), handles reconnect</span></span>
+    <span class="tree-line i2"><span class="folder">security/</span></span>
+    <span class="tree-line i3"><span class="java">PasswordHasher.java</span> <span class="cmt">— static hash(String), static verify(String, String)</span></span>
+    <span class="tree-line i2"><span class="java">Test.java</span> <span class="cmt">— main(): test DB connection + BCrypt hash/verify</span></span>
+    <span class="tree-line i1"><span class="folder">src/main/resources/</span></span>
+    <span class="tree-line i2"><span class="sql">schema.sql</span> <span class="cmt">— CREATE DATABASE + 3 tables with proper constraints</span></span>
+    <span class="tree-line i2"><span class="sql">init.sql</span> <span class="cmt">— INSERT one demo user for testing</span></span>
+  </div></div></div>
+  <div class="delivs"><span class="dlabel">Week 1 Deliverables</span><span class="deliv" style="color:var(--red);border-color:rgba(248,113,113,0.3);background:var(--red-bg)">Maven build succeeds</span><span class="deliv" style="color:var(--red);border-color:rgba(248,113,113,0.3);background:var(--red-bg)">DB tables created</span><span class="deliv" style="color:var(--red);border-color:rgba(248,113,113,0.3);background:var(--red-bg)">Entity classes done</span><span class="deliv" style="color:var(--red);border-color:rgba(248,113,113,0.3);background:var(--red-bg)">BCrypt tested OK</span></div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════ -->
+<!-- WEEK 2 -->
+<!-- ══════════════════════════════════════════════════════════════ -->
+<section class="section" id="week2">
+  <div class="week-header">
+    <span class="week-pill" style="color:var(--amber);border-color:rgba(251,191,36,0.35);background:var(--amber-bg)">Week 2</span>
+    <div>
+      <div class="week-info-title">Core Security Engine</div>
+      <div class="week-info-sub">Goal: Full 3-layer auth in console, AES-256 file vault working, RAM key operational, recovery code tested</div>
+    </div>
+  </div>
+  <div class="tasks">
+    <div class="task"><div class="task-title"><span>🔐</span>CryptoManager</div><ul class="task-items"><li><strong>generateKey()</strong> — 256-bit AES KeyGenerator</li><li><strong>getKeyFromPassword()</strong> — PBKDF2WithHmacSHA256, 65536 iterations</li><li><strong>wrapKey() / unwrapKey()</strong> — envelope lockbox system</li><li><strong>encryptFile()</strong> — encrypt → write .enc → delete original</li><li><strong>decryptFileToRAM()</strong> — decrypt to String, never disk</li><li><strong>generateRecoveryCode()</strong> — 18-char UUID-based key</li></ul></div>
+    <div class="task"><div class="task-title"><span>🛡️</span>AuthManager — 3 Layers</div><ul class="task-items"><li><strong>registerUser()</strong> — hash pass, generate master key, both lockboxes</li><li><strong>login()</strong> — Layer 1: BCrypt.verify()</li><li><strong>verify2FA()</strong> — Layer 2: BCrypt.verify(answer)</li><li>Layer 3: unwrap master key → store in RAM SessionManager</li><li><strong>recordSuccessfulLogin() / recordFailedLogin()</strong></li></ul></div>
+    <div class="task"><div class="task-title"><span>📂</span>FileManager + FileRepository</div><ul class="task-items"><li><strong>vaultFile()</strong> — session key check → encrypt → DB insert → shred</li><li><strong>readVaultedFile()</strong> — DB fetch → decrypt to RAM → return String</li><li><strong>FileRepository.java</strong> — getAllFilesForUser(), deleteFile()</li><li>Ownership check: username must match file record</li></ul></div>
+    <div class="task"><div class="task-title"><span>🧪</span>Console Test (Test.java)</div><ul class="task-items"><li>Test full <strong>register → login → vault → read</strong> flow</li><li>Verify original file is deleted after vaulting</li><li>Verify .enc file is unreadable without key</li><li>Test <strong>recovery code unlock</strong> without password</li><li>Test wrong password → audit log entry added</li></ul></div>
+  </div>
+  <div class="fcard"><div class="fcard-head">📁 Files to Create — Week 2</div><div class="fcard-body"><div class="ftree">
+    <span class="tree-line"><span class="folder">src/main/java/com/sentinel/</span></span>
+    <span class="tree-line i1"><span class="folder">security/</span></span>
+    <span class="tree-line i2"><span class="java">CryptoManager.java</span> <span class="cmt">— generateKey, getKeyFromPassword, wrapKey, unwrapKey, encryptFile, decryptFileToRAM, generateRecoveryCode</span></span>
+    <span class="tree-line i1"><span class="folder">db/</span></span>
+    <span class="tree-line i2"><span class="java">AuthManager.java</span> <span class="cmt">— registerUser, login, verify2FA, getSecurityQuestion, recordSuccessfulLogin, recordFailedLogin; holds SecretKey in RAM</span></span>
+    <span class="tree-line i2"><span class="java">FileRepository.java</span> <span class="cmt">— insertFileRecord, getFileById, getAllFilesForUser, deleteFile</span></span>
+    <span class="tree-line i1"><span class="folder">core/</span></span>
+    <span class="tree-line i2"><span class="java">FileManager.java</span> <span class="cmt">— vaultFile(path, auth, user), readVaultedFile(id, auth, user)</span></span>
+    <span class="tree-line i2"><span class="java">SessionManager.java</span> <span class="cmt">— singleton: currentUser, currentSessionKey, login(), logout() nulls key</span></span>
+  </div></div></div>
+  <div class="delivs"><span class="dlabel">Week 2 Deliverables</span><span class="deliv" style="color:var(--amber);border-color:rgba(251,191,36,0.3);background:var(--amber-bg)">3-layer auth in console</span><span class="deliv" style="color:var(--amber);border-color:rgba(251,191,36,0.3);background:var(--amber-bg)">File vaulted + decrypted to RAM</span><span class="deliv" style="color:var(--amber);border-color:rgba(251,191,36,0.3);background:var(--amber-bg)">Recovery code works</span><span class="deliv" style="color:var(--amber);border-color:rgba(251,191,36,0.3);background:var(--amber-bg)">Audit log recording</span></div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════ -->
+<!-- WEEK 3 -->
+<!-- ══════════════════════════════════════════════════════════════ -->
+<section class="section" id="week3">
+  <div class="week-header">
+    <span class="week-pill" style="color:var(--green);border-color:rgba(74,222,128,0.35);background:var(--green-bg)">Week 3</span>
+    <div>
+      <div class="week-info-title">JavaFX Frontend Development</div>
+      <div class="week-info-sub">Goal: All 6 FXML screens wired to controllers, scene navigation working, full flow from login to vault in UI</div>
+    </div>
+  </div>
+  <div class="tasks">
+    <div class="task"><div class="task-title"><span>🚀</span>App Entry + Scene Router</div><ul class="task-items"><li><strong>MainApp.java</strong> extends Application, loads LoginView.fxml</li><li><strong>SceneRouter.java</strong> — static switchTo(String fxml)</li><li>Configure module-info.java — open packages to javafx</li><li>Apply global sentinel.css, set title + icon</li></ul></div>
+    <div class="task"><div class="task-title"><span>🔓</span>Login + Register Screens</div><ul class="task-items"><li><strong>LoginView.fxml</strong> — logo, fields, Login + Register buttons</li><li><strong>LoginController</strong> — calls AuthManager.login(), routes to SecurityQ</li><li><strong>RegisterView.fxml</strong> — all fields including security Q&A</li><li><strong>RegisterController</strong> — shows recovery code Alert dialog</li></ul></div>
+    <div class="task"><div class="task-title"><span>🧩</span>Security Question + Recovery</div><ul class="task-items"><li><strong>SecurityQView.fxml</strong> — displays question, answer field</li><li><strong>SecurityQController</strong> — calls verify2FA(), routes to Dashboard</li><li><strong>RecoveryView.fxml</strong> — recovery code input</li><li><strong>RecoveryController</strong> — unlocks vault via recovery key</li></ul></div>
+    <div class="task"><div class="task-title"><span>🏦</span>Dashboard + Vault</div><ul class="task-items"><li><strong>DashboardView.fxml</strong> — welcome, stats, nav buttons</li><li><strong>VaultView.fxml</strong> — TableView + Upload, Open, Delete buttons</li><li><strong>VaultController</strong> — FileChooser for upload, double-click opens file</li><li>Decrypted content shown in TextArea dialog (no Save button)</li></ul></div>
+  </div>
+  <div class="fcard"><div class="fcard-head">📁 Files to Create — Week 3</div><div class="fcard-body"><div class="ftree">
+    <span class="tree-line"><span class="folder">src/main/java/com/sentinel/</span></span>
+    <span class="tree-line i1"><span class="folder">app/</span></span>
+    <span class="tree-line i2"><span class="java">MainApp.java</span> <span class="cmt">— extends Application, start() loads LoginView, sets title "Sentinel Guard"</span></span>
+    <span class="tree-line i2"><span class="java">SceneRouter.java</span> <span class="cmt">— static primaryStage reference, switchTo(fxmlPath) loads + shows scene</span></span>
+    <span class="tree-line i1"><span class="folder">controllers/</span></span>
+    <span class="tree-line i2"><span class="java">LoginController.java</span></span>
+    <span class="tree-line i2"><span class="java">RegisterController.java</span></span>
+    <span class="tree-line i2"><span class="java">SecurityQController.java</span></span>
+    <span class="tree-line i2"><span class="java">DashboardController.java</span></span>
+    <span class="tree-line i2"><span class="java">VaultController.java</span></span>
+    <span class="tree-line i2"><span class="java">RecoveryController.java</span></span>
+    <span class="tree-line i1"><span class="folder">src/main/resources/com/sentinel/views/</span></span>
+    <span class="tree-line i2"><span class="fxml">LoginView.fxml</span></span>
+    <span class="tree-line i2"><span class="fxml">RegisterView.fxml</span></span>
+    <span class="tree-line i2"><span class="fxml">SecurityQView.fxml</span></span>
+    <span class="tree-line i2"><span class="fxml">DashboardView.fxml</span></span>
+    <span class="tree-line i2"><span class="fxml">VaultView.fxml</span></span>
+    <span class="tree-line i2"><span class="fxml">RecoveryView.fxml</span></span>
+    <span class="tree-line i1"><span class="folder">src/main/resources/com/sentinel/css/</span></span>
+    <span class="tree-line i2"><span class="css">sentinel.css</span> <span class="cmt">— dark theme, button styles, TableView row styling</span></span>
+  </div></div></div>
+  <div class="delivs"><span class="dlabel">Week 3 Deliverables</span><span class="deliv" style="color:var(--green);border-color:rgba(74,222,128,0.3);background:var(--green-bg)">All 6 screens built</span><span class="deliv" style="color:var(--green);border-color:rgba(74,222,128,0.3);background:var(--green-bg)">Login → 2FA → Dashboard</span><span class="deliv" style="color:var(--green);border-color:rgba(74,222,128,0.3);background:var(--green-bg)">File upload + view in UI</span><span class="deliv" style="color:var(--green);border-color:rgba(74,222,128,0.3);background:var(--green-bg)">Logout wipes RAM key</span></div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════ -->
+<!-- WEEK 4 -->
+<!-- ══════════════════════════════════════════════════════════════ -->
+<section class="section" id="week4">
+  <div class="week-header">
+    <span class="week-pill" style="color:var(--blue);border-color:rgba(96,165,250,0.35);background:var(--blue-bg)">Week 4</span>
+    <div>
+      <div class="week-info-title">Integration, Testing & Demo Polish</div>
+      <div class="week-info-sub">Goal: Bug-free demo, error handling everywhere, runnable JAR packaged, documentation complete</div>
+    </div>
+  </div>
+  <div class="tasks">
+    <div class="task"><div class="task-title"><span>🧪</span>End-to-End Testing</div><ul class="task-items"><li>Test full register → recovery code → login flow</li><li>Test wrong password → correct audit log entry</li><li>Test vault file → original deleted → .enc exists</li><li>Test read file → decrypted in UI, nothing written to disk</li><li>Test recovery code unlock without knowing password</li><li>Test logout → vault blocked immediately</li></ul></div>
+    <div class="task"><div class="task-title"><span>🛡️</span>Error Handling</div><ul class="task-items"><li>Wrap all DB calls in try-catch with user-friendly messages</li><li>Handle duplicate username on registration</li><li>Prevent vaulting an already-.enc file</li><li>Input validation: empty fields, min password length</li><li>Handle DB connection failure with reconnect dialog</li></ul></div>
+    <div class="task"><div class="task-title"><span>✨</span>UI Polish</div><ul class="task-items"><li>ProgressIndicator during login + file ops</li><li>Error labels in red, success in green</li><li>FadeTransition between scene changes</li><li>Disable buttons during async operations</li><li>Confirmation dialog before delete file</li></ul></div>
+    <div class="task"><div class="task-title"><span>📋</span>Docs + Demo Prep</div><ul class="task-items"><li>Write <strong>README.md</strong> — setup, schema, how to run</li><li>JavaDoc on all public methods in Model layer</li><li>Package as <strong>runnable JAR</strong> via maven-shade</li><li>Create UML class diagram</li><li>Prepare demo script + seed data SQL</li></ul></div>
+  </div>
+
+  <!-- Pre-demo checklist -->
+  <div class="fcard">
+    <div class="fcard-head">✅ Pre-Demo Checklist — 10 Points</div>
+    <div class="fcard-body">
+      <ul class="checklist">
+        <li><span class="chkbox"></span>Application starts from clean Maven build without errors</li>
+        <li><span class="chkbox"></span>MySQL schema re-runs cleanly from schema.sql (DROP + CREATE)</li>
+        <li><span class="chkbox"></span>Register → shown recovery code → login → all 3 layers pass</li>
+        <li><span class="chkbox"></span>Upload a TXT or PDF → original disappears → .enc file appears on disk</li>
+        <li><span class="chkbox"></span>Open vaulted file → content visible in UI → nothing written to disk</li>
+        <li><span class="chkbox"></span>Delete file → removed from TableView and DB</li>
+        <li><span class="chkbox"></span>Logout → attempt to open vault → access denied error shown</li>
+        <li><span class="chkbox"></span>Use recovery code → vault unlocked without knowing password</li>
+        <li><span class="chkbox"></span>Open .enc file in Notepad/hex editor → unreadable gibberish (proof of encryption)</li>
+        <li><span class="chkbox"></span>Runnable JAR works on a fresh machine (with MySQL running)</li>
+      </ul>
+    </div>
+  </div>
+  <div class="delivs"><span class="dlabel">Week 4 Deliverables</span><span class="deliv" style="color:var(--blue);border-color:rgba(96,165,250,0.3);background:var(--blue-bg)">Bug-free demo flow</span><span class="deliv" style="color:var(--blue);border-color:rgba(96,165,250,0.3);background:var(--blue-bg)">Runnable JAR</span><span class="deliv" style="color:var(--blue);border-color:rgba(96,165,250,0.3);background:var(--blue-bg)">README complete</span><span class="deliv" style="color:var(--blue);border-color:rgba(96,165,250,0.3);background:var(--blue-bg)">JavaDoc on all APIs</span><span class="deliv" style="color:var(--blue);border-color:rgba(96,165,250,0.3);background:var(--blue-bg)">UML class diagram</span></div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════ -->
+<!-- FINAL DELIVERABLES -->
+<!-- ══════════════════════════════════════════════════════════════ -->
+<section class="section" id="final">
+  <div class="section-eyebrow">Summary</div>
+  <div class="section-title">Final Project Deliverables</div>
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px">
+    <div style="background:var(--card);border:1px solid rgba(167,139,250,0.25);border-radius:12px;padding:20px">
+      <div style="font-size:14px;font-weight:700;color:var(--purple);margin-bottom:14px">Source Code</div>
+      <ul class="task-items"><li>Complete Maven project (all 4 MVC layers)</li><li>6 FXML screens + CSS stylesheet</li><li>Database schema SQL files</li><li>Unit tests for security layer</li></ul>
+    </div>
+    <div style="background:var(--card);border:1px solid rgba(167,139,250,0.25);border-radius:12px;padding:20px">
+      <div style="font-size:14px;font-weight:700;color:var(--purple);margin-bottom:14px">Deliverables</div>
+      <ul class="task-items"><li>Runnable JAR via maven-shade</li><li>README with full setup guide</li><li>UML class diagram (MVC)</li><li>Demo script + seed data SQL</li></ul>
+    </div>
+    <div style="background:var(--card);border:1px solid rgba(167,139,250,0.25);border-radius:12px;padding:20px">
+      <div style="font-size:14px;font-weight:700;color:var(--purple);margin-bottom:14px">Demo Highlights</div>
+      <ul class="task-items"><li>Live 3-layer auth walkthrough</li><li>File encryption proof (.enc hex)</li><li>RAM-only decryption shown</li><li>Recovery code system demo</li></ul>
+    </div>
+  </div>
+</section>
+
+</main>
+</div>
+
+<footer>
+  <div class="fl">Sentinel Guard — Project Implementation Plan &nbsp;·&nbsp; Java + MySQL + JavaFX &nbsp;·&nbsp; MVC Architecture</div>
+  <div class="fr">4 Weeks · 3-Layer Auth · AES-256 · BCrypt · Envelope Encryption</div>
+</footer>
+
+</body>
+</html>
